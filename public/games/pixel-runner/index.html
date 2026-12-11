@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>像素跑者</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: #141922;
+        color: #f6f1e7;
+        font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      canvas {
+        display: block;
+        flex: 1;
+        width: 100%;
+        min-height: 0;
+        touch-action: none;
+      }
+
+      .bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        padding: 10px 12px 12px;
+        background: #10141b;
+      }
+
+      button {
+        border: 0;
+        border-radius: 999px;
+        padding: 10px 16px;
+        background: #e4b15a;
+        color: #1a1308;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      button.ghost {
+        background: transparent;
+        color: #f6f1e7;
+        border: 1px solid rgba(246, 241, 231, 0.2);
+      }
+
+      #status {
+        margin: 0;
+        flex: 1;
+        min-width: 180px;
+        color: #a8a092;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game" aria-label="像素跑者游戏画面"></canvas>
+    <div class="bar">
+      <button type="button" id="jump">跳跃</button>
+      <button type="button" id="restart" class="ghost">重新开始</button>
+      <p id="status" aria-live="polite"></p>
+    </div>
+    <script>
+      const canvas = document.getElementById("game");
+      const status = document.getElementById("status");
+      const ctx = canvas.getContext("2d");
+
+      const state = {
+        started: false,
+        running: false,
+        over: false,
+        ground: 0,
+        speed: 250,
+        distance: 0,
+        score: 0,
+        best: 0,
+        spawn: 0.85,
+        obstacles: [],
+        player: { x: 64, y: 0, w: 32, h: 40, vy: 0 },
+      };
+
+      function setStatus(text) {
+        status.textContent = text;
+      }
+
+      function resizeIfNeeded() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        if (width < 20 || height < 20) return false;
+
+        const nextWidth = Math.floor(width * dpr);
+        const nextHeight = Math.floor(height * dpr);
+        if (canvas.width !== nextWidth || canvas.height !== nextHeight) {
+          canvas.width = nextWidth;
+          canvas.height = nextHeight;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          const nextGround = Math.round(height * 0.78);
+          const onFloor = !state.ground || state.player.y >= state.ground - state.player.h - 1;
+          state.ground = nextGround;
+          if (onFloor) state.player.y = nextGround - state.player.h;
+          for (const obstacle of state.obstacles) obstacle.y = nextGround - obstacle.h;
+        }
+        return true;
+      }
+
+      function startRun(autoJump) {
+        state.started = true;
+        state.running = true;
+        state.over = false;
+        state.score = 0;
+        state.distance = 0;
+        state.speed = 250;
+        state.spawn = 0.85;
+        state.obstacles = [];
+        state.player.y = state.ground - state.player.h;
+        state.player.vy = autoJump ? -640 : 0;
+        setStatus("游戏开始。躲开箱子。");
+      }
+
+      function jump() {
+        if (!state.ground) return;
+        if (!state.started || state.over) {
+          startRun(true);
+          return;
+        }
+        const floor = state.ground - state.player.h;
+        if (state.player.y < floor - 1) return;
+        state.player.vy = -640;
+      }
+
+      function hitsObstacle() {
+        const player = state.player;
+        const left = player.x + 6;
+        const right = player.x + player.w - 6;
+        const top = player.y + 4;
+        const bottom = player.y + player.h - 2;
+        return state.obstacles.some(
+          (obstacle) =>
+            left < obstacle.x + obstacle.w &&
+            right > obstacle.x &&
+            top < obstacle.y + obstacle.h &&
+            bottom > obstacle.y,
+        );
+      }
+
+      function update(dt) {
+        if (!state.running || state.over) return;
+        state.player.vy += 1800 * dt;
+        state.player.y += state.player.vy * dt;
+        const floor = state.ground - state.player.h;
+        if (state.player.y >= floor) {
+          state.player.y = floor;
+          state.player.vy = 0;
+        }
+
+        state.speed = Math.min(460, state.speed + dt * 8);
+        state.distance += state.speed * dt;
+        const score = Math.floor(state.distance / 48);
+        if (score !== state.score) {
+          state.score = score;
+          if (score > 0 && score % 10 === 0) setStatus("得分 " + score);
+        }
+
+        state.spawn -= dt;
+        if (state.spawn <= 0) {
+          const height = 28 + Math.floor(Math.random() * 56);
+          const width = 26 + Math.floor(Math.random() * 22);
+          state.obstacles.push({
+            x: canvas.clientWidth + 12,
+            y: state.ground - height,
+            w: width,
+            h: height,
+          });
+          state.spawn = Math.max(0.72, 1.25 - state.speed / 900);
+        }
+
+        for (const obstacle of state.obstacles) obstacle.x -= state.speed * dt;
+        state.obstacles = state.obstacles.filter((obstacle) => obstacle.x + obstacle.w > -20);
+
+        if (hitsObstacle()) {
+          state.over = true;
+          state.running = false;
+          state.best = Math.max(state.best, state.score);
+          setStatus("游戏结束，得分 " + state.score + "。按空格或“重新开始”再来一局。");
+        }
+      }
+
+      function drawCenter(title, detail) {
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        ctx.fillStyle = "rgba(16, 20, 27, 0.72)";
+        ctx.fillRect(width / 2 - 150, height / 2 - 48, 300, 84);
+        ctx.fillStyle = "#f6f1e7";
+        ctx.font = "600 20px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(title, width / 2, height / 2 - 8);
+        ctx.fillStyle = "#a8a092";
+        ctx.font = "14px sans-serif";
+        ctx.fillText(detail, width / 2, height / 2 + 18);
+        ctx.textAlign = "left";
+      }
+
+      function draw() {
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        ctx.clearRect(0, 0, width, height);
+        ctx.fillStyle = "#141922";
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.fillStyle = "#f6f1e7";
+        for (let index = 0; index < 18; index += 1) {
+          const x = (((index * 97 - state.distance * 0.15) % width) + width) % width;
+          const y = 24 + ((index * 53) % Math.max(40, state.ground - 80));
+          ctx.globalAlpha = 0.25 + (index % 3) * 0.15;
+          ctx.fillRect(x, y, 2, 2);
+        }
+        ctx.globalAlpha = 1;
+
+        ctx.fillStyle = "#10141b";
+        ctx.fillRect(0, state.ground, width, height - state.ground);
+        ctx.fillStyle = "#2a3142";
+        ctx.fillRect(0, state.ground, width, 6);
+
+        for (const obstacle of state.obstacles) {
+          ctx.fillStyle = "#323a4c";
+          ctx.fillRect(obstacle.x, obstacle.y, obstacle.w, obstacle.h);
+          ctx.fillStyle = "#e4b15a";
+          ctx.fillRect(obstacle.x + 6, obstacle.y + 8, Math.max(8, obstacle.w - 16), 4);
+        }
+
+        const player = state.player;
+        ctx.fillStyle = "#e4b15a";
+        ctx.fillRect(player.x, player.y, player.w, player.h);
+        ctx.fillStyle = "#1a1308";
+        ctx.fillRect(player.x + 6, player.y + 10, 5, 5);
+        ctx.fillRect(player.x + 18, player.y + 10, 5, 5);
+
+        ctx.fillStyle = "#f6f1e7";
+        ctx.font = "16px sans-serif";
+        ctx.fillText("得分 " + state.score, 16, 28);
+        ctx.fillStyle = "#a8a092";
+        ctx.fillText("最佳 " + state.best, 16, 50);
+
+        if (!state.started) drawCenter("按空格或点击画面开始", "躲开箱子，坚持得越久越好");
+        else if (state.over) drawCenter("撞上了", "按空格或重新开始");
+      }
+
+      let last = 0;
+      function frame(now) {
+        requestAnimationFrame(frame);
+        if (!ctx) return;
+        if (!last) last = now;
+        const dt = Math.min(0.033, (now - last) / 1000);
+        last = now;
+        if (!resizeIfNeeded()) return;
+        update(dt);
+        draw();
+      }
+
+      if (!ctx) {
+        setStatus("当前浏览器不能显示游戏画面。");
+      } else {
+        setStatus("按空格、点击画面或“跳跃”开始。");
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById("jump").addEventListener("click", jump);
+      document.getElementById("restart").addEventListener("click", () => startRun(false));
+      canvas.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        jump();
+      });
+      window.addEventListener("keydown", (event) => {
+        if ((event.code === "Space" || event.code === "ArrowUp") && !event.repeat) {
+          event.preventDefault();
+          jump();
+        }
+        if (event.code === "KeyR" && !event.repeat) {
+          event.preventDefault();
+          startRun(false);
+        }
+      });
+    </script>
+  </body>
+</html>

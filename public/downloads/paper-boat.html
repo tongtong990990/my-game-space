@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>纸船漂流（示例下载）</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #101820;
+        color: #f6f1e7;
+        font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      }
+
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 28px 16px 48px;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: 32px;
+      }
+
+      .note,
+      #status {
+        color: #a8a092;
+        line-height: 1.7;
+      }
+
+      #river {
+        position: relative;
+        height: 380px;
+        margin-top: 20px;
+        overflow: hidden;
+        background: #173044;
+        border-radius: 16px;
+      }
+
+      #boat {
+        position: absolute;
+        top: 300px;
+        left: 50%;
+        width: 64px;
+        height: 40px;
+        margin-left: -32px;
+      }
+
+      .lantern {
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        margin-left: -7px;
+        border-radius: 999px;
+        background: #e4b15a;
+      }
+
+      .bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 16px;
+      }
+
+      button {
+        border: 0;
+        border-radius: 999px;
+        padding: 10px 16px;
+        background: #e4b15a;
+        color: #1a1308;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      button.ghost {
+        background: transparent;
+        color: #f6f1e7;
+        border: 1px solid rgba(246, 241, 231, 0.2);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>纸船漂流</h1>
+      <p class="note">这是示例下载文件。用左右方向让纸船接住落下的河灯，接住 5 盏就过关。</p>
+      <p id="status" aria-live="polite">准备好了。按左右方向键，或按住下面的按钮。</p>
+      <div id="river">
+        <svg id="boat" viewBox="0 0 64 40" aria-hidden="true">
+          <path d="M6 26 H58 L48 36 H16 Z" fill="#f3e6cf" />
+          <path d="M32 26 V8" stroke="#f3e6cf" stroke-width="2" />
+          <path d="M32 8 L48 20 L32 24 Z" fill="#e4b15a" />
+        </svg>
+      </div>
+      <div class="bar">
+        <button type="button" id="left">向左</button>
+        <button type="button" id="right">向右</button>
+        <button type="button" id="restart" class="ghost">重新开始</button>
+      </div>
+    </main>
+    <script>
+      const river = document.getElementById("river");
+      const boat = document.getElementById("boat");
+      const status = document.getElementById("status");
+      const state = { x: 50, lanterns: [], score: 0, over: false, spawn: 0.4, last: 0, dir: 0 };
+
+      function clearLanterns() {
+        for (const item of state.lanterns) item.node.remove();
+        state.lanterns = [];
+      }
+
+      function reset() {
+        clearLanterns();
+        state.x = 50;
+        state.score = 0;
+        state.over = false;
+        state.spawn = 0.4;
+        state.dir = 0;
+        boat.style.left = "50%";
+        status.textContent = "接住 5 盏河灯。";
+      }
+
+      function hold(button, direction) {
+        const start = (event) => {
+          event.preventDefault();
+          button.setPointerCapture(event.pointerId);
+          state.dir = direction;
+        };
+        const stop = () => {
+          if (state.dir === direction) state.dir = 0;
+        };
+        button.addEventListener("pointerdown", start);
+        button.addEventListener("pointerup", stop);
+        button.addEventListener("pointercancel", stop);
+      }
+
+      function loop(now) {
+        requestAnimationFrame(loop);
+        if (!state.last) state.last = now;
+        const dt = Math.min(0.033, (now - state.last) / 1000);
+        state.last = now;
+        if (state.over) return;
+
+        state.x = Math.max(8, Math.min(92, state.x + state.dir * 52 * dt));
+        boat.style.left = state.x + "%";
+        state.spawn -= dt;
+
+        if (state.spawn <= 0) {
+          const node = document.createElement("div");
+          node.className = "lantern";
+          const item = { x: 12 + Math.random() * 76, y: -16, node, got: false };
+          node.style.left = item.x + "%";
+          river.appendChild(node);
+          state.lanterns.push(item);
+          state.spawn = 0.85;
+        }
+
+        for (const item of state.lanterns) {
+          item.y += 92 * dt;
+          item.node.style.top = item.y + "px";
+          if (!item.got && Math.abs(item.x - state.x) < 8 && Math.abs(item.y - 318) < 24) {
+            item.got = true;
+            state.score += 1;
+            status.textContent = "已接住 " + state.score + " 盏。";
+          }
+        }
+
+        state.lanterns = state.lanterns.filter((item) => {
+          if (item.got || item.y > 390) {
+            item.node.remove();
+            return false;
+          }
+          return true;
+        });
+
+        if (state.score >= 5) {
+          state.over = true;
+          status.textContent = "过关了。这只是示例文件，可以重新开始再玩一局。";
+        }
+      }
+
+      hold(document.getElementById("left"), -1);
+      hold(document.getElementById("right"), 1);
+      document.getElementById("restart").addEventListener("click", reset);
+      window.addEventListener("keydown", (event) => {
+        if (event.code === "ArrowLeft") {
+          event.preventDefault();
+          state.dir = -1;
+        }
+        if (event.code === "ArrowRight") {
+          event.preventDefault();
+          state.dir = 1;
+        }
+      });
+      window.addEventListener("keyup", (event) => {
+        if ((event.code === "ArrowLeft" && state.dir < 0) || (event.code === "ArrowRight" && state.dir > 0)) {
+          state.dir = 0;
+        }
+      });
+
+      reset();
+      requestAnimationFrame(loop);
+    </script>
+  </body>
+</html>
